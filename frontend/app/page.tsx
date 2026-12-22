@@ -52,7 +52,7 @@ export default function Home() {
     setError(null);
     try {
       const job = await startAnalysis(value.trim());
-      router.push(`/analysis/${job.id}`);
+      router.push(`/analysis/?id=${job.id}`);
     } catch (err) {
       setError(errorMessage(err));
       setBusy(false);
@@ -176,7 +176,7 @@ export default function Home() {
             <ul className="mt-4 divide-y divide-line border-y border-line">
               {recent.map((r) => (
                 <li key={r.id} className="group flex items-center gap-2 transition-colors hover:bg-surface/60">
-                  <Link href={`/analysis/${r.id}`} className="flex min-w-0 flex-1 items-center gap-4 px-1 py-3.5">
+                  <Link href={`/analysis/?id=${r.id}`} className="flex min-w-0 flex-1 items-center gap-4 px-1 py-3.5">
                     <span
                       className="w-12 text-right font-display text-2xl font-bold tabular-nums"
                       style={{ color: riskColor(r.risk_score) }}
