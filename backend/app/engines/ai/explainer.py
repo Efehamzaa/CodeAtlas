@@ -71,20 +71,31 @@ def explain(report: dict) -> dict:
             http_options=types.HttpOptions(timeout=settings.AI_TIMEOUT_SECONDS * 1000),
         )
         prompt = PROMPT.format(data=json.dumps(_compact(report), ensure_ascii=False, indent=1))
-        config = types.GenerateContentConfig(
-            response_mime_type="application/json",
-            response_schema=AIExplanation,
-            temperature=0.2,
-            automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
-        )
+        def make_config(thinking: bool) -> types.GenerateContentConfig:
+            return types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=AIExplanation,
+                temperature=0.2,
+                # Görev özetlemek; uzun "düşünme" yanıtı 60 sn'nin üzerine çıkarıp 504'e yol açıyordu.
+                # Düşük seviye ~20 sn'de aynı kalitede sonuç veriyor ve token maliyetini düşürüyor.
+                thinking_config=types.ThinkingConfig(thinking_level="low") if thinking else None,
+                automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+            )
+
+        config = make_config(thinking=True)
         response = None
         for attempt in range(3):
             try:
                 response = client.models.generate_content(model=settings.GEMINI_MODEL, contents=prompt, config=config)
                 break
             except Exception as exc:
-                # Yoğunluk (503) ve kota (429) hataları genelde geçicidir: kısa bekleyip tekrar dene
-                if attempt < 2 and any(code in str(exc) for code in ("503", "429", "UNAVAILABLE", "RESOURCE_EXHAUSTED")):
+                msg = str(exc)
+                # Düşünme seviyesini desteklemeyen eski modeller: ayarı kaldırıp tekrar dene
+                if "thinking" in msg.lower() and ("400" in msg or "INVALID_ARGUMENT" in msg):
+                    config = make_config(thinking=False)
+                    continue
+                # Yoğunluk (503), kota (429) ve zaman aşımı (504) genelde geçicidir: kısa bekleyip tekrar dene
+                if attempt < 2 and any(code in msg for code in ("503", "429", "504", "UNAVAILABLE", "RESOURCE_EXHAUSTED", "DEADLINE_EXCEEDED")):
                     time.sleep(2 * (attempt + 1))
                     continue
                 raise

@@ -11,8 +11,8 @@ class Settings(BaseSettings):
     # AI katmanı isteğe bağlıdır: anahtar yoksa analiz yine eksiksiz çalışır,
     # yalnızca yapay zekâ yorumları rapora eklenmez.
     GEMINI_API_KEY: str | None = None
-    GEMINI_MODEL: str = "gemini-2.5-flash"
-    AI_TIMEOUT_SECONDS: int = 60
+    GEMINI_MODEL: str = "gemini-3.6-flash"
+    AI_TIMEOUT_SECONDS: int = 90
 
     DATABASE_URL: str = "sqlite:///./codeatlas.db"
 
