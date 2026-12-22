@@ -1,0 +1,22 @@
+# Render Blueprint: CodeAtlas API (backend). Frontend Vercel'de çalışır.
+services:
+  - type: web
+    name: codeatlas-api
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /health/
+    envVars:
+      - key: ALLOWED_ORIGINS
+        sync: false   # ör. https://codeatlas.vercel.app
+      - key: ALLOWED_ORIGIN_REGEX
+        sync: false   # isteğe bağlı, Vercel önizlemeleri için ör. https://codeatlas-.*\.vercel\.app
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash
+      - key: RATE_LIMIT_PER_HOUR
+        value: "20"
+      - key: MAX_CONCURRENT_ANALYSES
+        value: "1"

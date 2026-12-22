@@ -1,123 +1,165 @@
-import os
-from app.services.db_service import save_analysis_results
-from sqlalchemy.ext.asyncio import AsyncSession
-from app.schemas.repository import (
-    RepositoryResponse, RepositoryFile, Dependency, Framework, SecurityFinding
-)
-from app.services.repository_service import RepositoryService
-from app.services.analysis_service import AnalysisService
-from app.engines.security.SecurityEngine import SecurityEngine
-from app.engines.ai.AlEngine import AIEngine 
+"""Analiz hattı: klonla → tara → keşfet → kodu çözümle → güvenlik → mimari → rehber → AI."""
 
-class AnalysisOrchestrator:
-    def __init__(self):
-        self.repo_service = RepositoryService()
-        self.analysis_service = AnalysisService()
-        self.security_engine = SecurityEngine()
-        self.ai_engine = AIEngine()
+import logging
+import time
+from collections import Counter, defaultdict
+from collections.abc import Callable
+from datetime import datetime, timezone
 
-    async def run_full_analysis(self, repo_url: str, db: AsyncSession) -> RepositoryResponse:
-        temp_path = None
-        try:
-            temp_path = self.repo_service.clone_repository(repo_url)
+from app.engines.ai.explainer import explain
+from app.engines.architecture.code_parsers import parse_javascript, parse_python, python_router_prefixes
+from app.engines.architecture.graph import build_architecture
+from app.engines.discovery.manifests import collect_dependencies
+from app.engines.discovery.technologies import detect_technologies
+from app.engines.knowledge.guide import build_guide
+from app.engines.security.engine import build_security_report, scan_code
+from app.engines.security.rules import SEVERITIES
+from app.services import repository_service
+from app.services.repository_service import RepoRef
+from app.services.scanner import CODE_LANGUAGES, scan_repository
 
-            repo_info = {
-                "url": repo_url,
-                "name": repo_url.split("/")[-1].replace(".git", ""),
-                "owner": repo_url.split("/")[-2] if "github.com" in repo_url else "Unknown"
-            }
+log = logging.getLogger(__name__)
 
-            base_analysis = await self.analysis_service.analyze_full_repository(
-                repo_path=temp_path, repo_data=repo_info, db=db
-            )
-            
-            analysis_dict = base_analysis if isinstance(base_analysis, dict) else (base_analysis.model_dump() if hasattr(base_analysis, 'model_dump') else dict(base_analysis))
+STEPS = [
+    ("clone", "Depo indiriliyor"),
+    ("scan", "Dosyalar taranıyor"),
+    ("discovery", "Teknolojiler ve bağımlılıklar belirleniyor"),
+    ("parse", "Kod yapısı çözümleniyor"),
+    ("security", "Güvenlik kuralları çalıştırılıyor"),
+    ("dependencies", "Bağımlılık zafiyetleri sorgulanıyor"),
+    ("architecture", "Mimari diyagramlar oluşturuluyor"),
+    ("ai", "Açıklamalar hazırlanıyor"),
+]
 
-            repository_files = []
-            raw_vulnerabilities = []
-            
-            # Sadece .py değil, tüm kritik uzantılar hedefleniyor
-            target_extensions = ('.py', '.env', '.json', '.yml', '.yaml', '.ini', '.txt')
+LANGUAGE_COLORS = {
+    "Python": "#5b8fd6", "TypeScript": "#4aa3c7", "JavaScript": "#e3c45a", "HTML": "#e07a52", "CSS": "#9b7fd1",
+    "SCSS": "#c27aa5", "Java": "#c9864a", "Go": "#5fc0c9", "Rust": "#c98a6a", "C#": "#6fb36f", "C++": "#d46a8f",
+    "C": "#8a9bb0", "Ruby": "#d05a5a", "PHP": "#8a8fd6", "Shell": "#7fbf7f", "Kotlin": "#b07fe0", "Swift": "#f08a5a",
+    "Vue": "#5fbf8f", "Svelte": "#f0784a", "Jupyter": "#e8a04a", "SQL": "#c0a070", "Docker": "#4a90c0",
+}
 
-            for root_dir, dirs, files in os.walk(temp_path):
-                if '.git' in root_dir:
-                    continue
-                for file in files:
-                    full_path = os.path.join(root_dir, file)
-                    relative_path = full_path.replace(f"{temp_path}/", "").replace(f"{temp_path}\\", "")
-                    repository_files.append(RepositoryFile(path=relative_path))
-
-                    if file.endswith(target_extensions):
-                        try:
-                            with open(full_path, "r", encoding="utf-8") as f:
-                                code_content = f.read()
-                            
-                            findings = []
-                            # Python ise AST analizi, değilse Ham (Raw) Regex analizi çalışır
-                            if file.endswith(".py"):
-                                findings = self.security_engine.analyze_code(code_content)
-                            else:
-                                findings = self.security_engine.analyze_raw_secrets(code_content)
-                                
-                            for finding in findings:
-                                raw_vulnerabilities.append({
-                                    "type": finding.get("type", "Bilinmeyen"),
-                                    "severity": finding.get("severity", "MEDIUM"),
-                                    "description": finding.get("description", ""),
-                                    "file_path": relative_path,
-                                    "line_number": finding.get("line_number", 0)
-                                })
-                        except UnicodeDecodeError:
-                            pass # Binary dosyaları sessizce atla
-                        except Exception as e:
-                            print(f"[!] Dosya okuma hatası ({relative_path}): {e}")
-
-            dependencies_list = analysis_dict.get("dependencies", [])
-            if dependencies_list:
-                dep_findings = self.security_engine.analyze_dependencies(dependencies_list)
-                raw_vulnerabilities.extend(dep_findings)
-
-            final_vulnerabilities = []
-            risk_score = 0
-
-            if raw_vulnerabilities:
-                ai_report = self.ai_engine.generate_remediation_report(raw_vulnerabilities)
-                if ai_report and "findings" in ai_report:
-                    risk_score = ai_report.get("risk_score", 0)
-                    for ai_finding in ai_report["findings"]:
-                        final_vulnerabilities.append(SecurityFinding(
-                            type=ai_finding.get("title", "Zafiyet"),
-                            severity=ai_finding.get("severity", "HIGH"),
-                            description=ai_finding.get("explanation", ""),
-                            file_path=ai_finding.get("file", "Belirtilmemiş"),
-                            recommendation=ai_finding.get("recommendation", "")
-                        ))
-                else:
-                    final_vulnerabilities = [SecurityFinding(**rv) for rv in raw_vulnerabilities]
-
-            deps = [Dependency(**d) if isinstance(d, dict) else Dependency(name=getattr(d, 'name', str(d))) for d in dependencies_list]
-            fws = [Framework(**f) if isinstance(f, dict) else Framework(name=getattr(f, 'name', str(f))) for f in analysis_dict.get("frameworks", [])]
+ProgressFn = Callable[[str], None]
 
 
-            await save_analysis_results(
-                db=db,
-                repo_url=repo_url,
-                risk_score=risk_score,
-                dependencies=deps,
-                frameworks=fws,
-                analyzed_files=analysis_dict.get("files", []),
-                security_findings=final_vulnerabilities
-            )
+def _language_stats(files) -> list[dict]:
+    lines: Counter = Counter()
+    counts: Counter = Counter()
+    for f in files:
+        if f.language in CODE_LANGUAGES and not f.minified:
+            lines[f.language] += f.lines
+            counts[f.language] += 1
+    total = sum(lines.values()) or 1
+    return [
+        {"name": lang, "files": counts[lang], "lines": n, "percent": round(100 * n / total, 1), "color": LANGUAGE_COLORS.get(lang, "#8a9bb0")}
+        for lang, n in lines.most_common()
+    ]
 
-            return RepositoryResponse(
-                repository_url=repo_url,
-                risk_score=risk_score,
-                repository_files=repository_files,
-                dependencies=deps,
-                frameworks=fws,
-                vulnerabilities=final_vulnerabilities
-            )
 
-        finally:
-            if temp_path:
-                self.repo_service.cleanup_repository(temp_path)
+def run_analysis(analysis_id: str, ref: RepoRef, progress: ProgressFn) -> dict:
+    started = time.monotonic()
+    repo_path = None
+    try:
+        progress("clone")
+        repo_path, commit = repository_service.clone_repository(ref)
+
+        progress("scan")
+        scan = scan_repository(repo_path)
+        files = scan.files
+
+        progress("discovery")
+        deps, package_jsons = collect_dependencies(files)
+        technologies = [t.to_dict() for t in detect_technologies(deps, files)]
+
+        progress("parse")
+        infos = {}
+        trees = {}
+        for f in files:
+            if f.content is None or f.minified:
+                continue
+            if f.extension == ".py":
+                info, tree = parse_python(f)
+                infos[f.path] = info
+                if tree is not None:
+                    trees[f.path] = tree
+                    # FastAPI/Flask router önekini endpoint yollarına ekle
+                    prefixes = python_router_prefixes(tree)
+                    if len(prefixes) == 1:
+                        for r in info.routes:
+                            r.path = (prefixes[0].rstrip("/") + "/" + r.path.lstrip("/")).rstrip("/") or "/"
+            elif f.extension in {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts", ".vue", ".svelte"}:
+                if not f.path.endswith(".d.ts"):
+                    infos[f.path] = parse_javascript(f)
+
+        progress("security")
+        code_findings = scan_code(files, trees)
+
+        progress("dependencies")
+        security = build_security_report(code_findings, deps, files_scanned=sum(1 for f in files if f.content is not None))
+        vulnerable = security.pop("vulnerable_packages")
+
+        progress("architecture")
+        order = {s: i for i, s in enumerate(SEVERITIES)}
+        finding_counts: dict[str, dict] = defaultdict(lambda: {"count": 0, "max": None})
+        for fd in security["findings"]:
+            fc = finding_counts[fd["file_path"]]
+            fc["count"] += 1
+            if fc["max"] is None or order[fd["severity"]] < order[fc["max"]]:
+                fc["max"] = fd["severity"]
+        arch = build_architecture(files, infos, package_jsons, dict(finding_counts))
+
+        languages = _language_stats(files)
+        code_files = [f for f in files if f.language in CODE_LANGUAGES and not f.minified]
+        stats = {
+            "total_files": len(files),
+            "code_files": len(code_files),
+            "code_lines": sum(f.lines for f in code_files),
+            "total_lines": sum(f.lines for f in files),
+            "test_files": sum(1 for f in files if f.is_test),
+            "skipped_large_files": scan.skipped_large,
+            "skipped_symlinks": scan.skipped_symlinks,
+            "truncated": scan.truncated,
+            "languages": languages,
+        }
+
+        dep_sev: dict[str, str] = {}
+        for fd in security["findings"]:
+            if fd.get("package"):
+                dep_sev[f"{fd['package']['ecosystem']}:{fd['package']['name'].lower()}"] = fd["severity"]
+        dependencies = []
+        for d in sorted(deps, key=lambda d: (d.ecosystem, d.is_dev, d.name.lower())):
+            key = f"{d.ecosystem}:{d.name.lower()}"
+            dependencies.append({
+                **d.to_dict(),
+                "vulnerabilities": len(vulnerable.get(key, [])),
+                "max_severity": dep_sev.get(key),
+            })
+
+        guide = build_guide(
+            files, languages, technologies, arch, package_jsons,
+            deps_files=sorted({d.source_file for d in deps}), stats=stats,
+        )
+        arch.pop("_layer_of", None)
+        arch.pop("_in_degree", None)
+
+        report = {
+            "id": analysis_id,
+            "schema_version": 2,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "repository": {
+                "url": ref.web_url, "host": ref.host, "owner": ref.owner, "name": ref.name,
+                "full_name": f"{ref.owner}/{ref.name}", "commit": commit,
+            },
+            "stats": stats,
+            "technologies": technologies,
+            "dependencies": dependencies,
+            "security": security,
+            "architecture": arch,
+            "guide": guide,
+        }
+
+        progress("ai")
+        report["ai"] = explain(report)
+        report["duration_seconds"] = round(time.monotonic() - started, 1)
+        return report
+    finally:
+        repository_service.cleanup(repo_path)

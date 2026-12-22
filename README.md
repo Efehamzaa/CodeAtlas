@@ -1,27 +1,54 @@
 # CodeAtlas
 
-> Understand Any Repository.
+> Yabancı bir depoyu haritaya dök.
 
-CodeAtlas is an AI-powered platform that helps developers understand unfamiliar GitHub repositories through architecture analysis, technology detection, security insights, and AI-assisted explanations.
+CodeAtlas bir GitHub/GitLab/Bitbucket deposunu indirip statik olarak analiz eder ve yeni başlayan birinin bile anlayabileceği bir rapor üretir:
 
-## Current Status
+- **Güvenlik riski skoru (0–100):** sızmış anahtarlar, güvensiz kod kalıpları (Python AST, JS/TS), Dockerfile ve `.env` sorunları, OSV.dev üzerinden zafiyetli bağımlılıklar. Skor deterministiktir; her bulgunun skora katkısı ve nasıl düzeltileceği gösterilir.
+- **Mimari diyagramları:** açılır klasör ağacı, katmanlar, dosya bağımlılıkları ve klasör ilişkileri; giriş noktaları, API endpoint'leri, döngüsel bağımlılıklar.
+- **Başlangıç rehberi:** hangi dosyadan okumaya başlanacağı, projenin nasıl çalıştırılacağı, geçen kavramlar.
+- **İsteğe bağlı AI açıklamaları (Gemini):** yalnızca doğrulanmış bulguları sade dille açıklar, skoru değiştirmez.
 
-🚧 In Active Development
+## Kurulum
 
-## Planned Features
+Gereksinimler: Python 3.12+, Node.js 20+, Git.
 
-- Repository Downloader
-- Discovery Engine
-- Architecture Engine
-- Security Engine
-- Knowledge Engine
-- AI Explanation Layer
+```bash
+# Backend
+cd backend
+python -m venv venv
+venv\Scripts\activate          # macOS/Linux: source venv/bin/activate
+pip install -r requirements.txt
+copy .env.example .env         # macOS/Linux: cp .env.example .env
+uvicorn app.main:app --reload  # http://127.0.0.1:8000/docs
 
-## Tech Stack
+# Frontend (ayrı terminal)
+cd frontend
+npm install
+npm run dev                    # http://localhost:3000
+```
 
-- FastAPI
-- Next.js
-- PostgreSQL
-- SQLAlchemy
-- Alembic
-- Tailwind CSS
+Frontend farklı bir API adresi kullanacaksa `NEXT_PUBLIC_API_URL` ortam değişkenini ayarlayın.
+
+## Testler
+
+```bash
+cd backend && python -m pytest -q
+cd frontend && npx tsc --noEmit && npx eslint .
+```
+
+## Gizlilik ve güvenlik
+
+- Sunucu "tüm analizler" listesi sunmaz. Her kullanıcının geçmişi yalnızca kendi tarayıcısında (localStorage) tutulur. Rapor bağlantıları tahmin edilemeyen 128 bitlik kimlikler kullanır.
+- Yalnızca `https` ve izinli Git sunucuları kabul edilir. Klonlama sığdır (`--depth 1`), sembolik bağlantılar ve `file://` protokolü kapalıdır, boyut ve süre sınırı vardır.
+- IP başına saatlik analiz sınırı (`RATE_LIMIT_PER_HOUR`) ve eşzamanlı analiz sınırı vardır. Raporlar `REPORT_RETENTION_DAYS` gün sonra silinir.
+- Bulunan gizli anahtarlar raporda maskelenir.
+
+## Mimari
+
+| Katman | Teknoloji |
+|---|---|
+| Frontend | Next.js 16, React 19, Tailwind CSS v4, React Flow, Framer Motion, Zustand |
+| Backend | FastAPI, SQLAlchemy + SQLite, Alembic, arka plan iş kuyruğu |
+| Analiz | Python `ast`, regex tabanlı JS/TS çözümleyici, OSV.dev, Tarjan döngü tespiti |
+| AI | Google Gemini (isteğe bağlı) |

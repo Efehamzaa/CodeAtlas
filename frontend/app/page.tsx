@@ -1,242 +1,215 @@
 "use client";
 
-import { Terminal, ShieldCheck, Loader2, FileCode2, AlertOctagon, Activity, Folder, FileText } from "lucide-react";
-import { useAnalysisStore } from "../store/useAnalysisStore";
+import { ArrowRight, Loader2, X } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { Brand } from "@/components/Brand";
+import { ContourField } from "@/components/home/ContourField";
+import { errorMessage, startAnalysis, wakeApi } from "@/lib/api";
+import { clearHistory, forgetReport, readHistory } from "@/lib/history";
+import { riskColor, timeAgo } from "@/lib/meta";
+import type { RecentAnalysis } from "@/lib/types";
+
+const EXAMPLES = [
+  "https://github.com/fastapi/full-stack-fastapi-template",
+  "https://github.com/pallets/flask",
+  "https://github.com/expressjs/express",
+];
+
+const OFFERS = [
+  {
+    title: "Mimarisi diyagram olarak",
+    text: "Klasör ağacı, katmanlar ve hangi dosyanın hangisini kullandığı tıklanabilir diyagramlarda.",
+  },
+  {
+    title: "Güvenlik riski skor olarak",
+    text: "Sızmış anahtarlar, güvensiz kod ve zafiyetli paketler; her birinin skora katkısı ve nasıl düzeltileceği.",
+  },
+  {
+    title: "Okuma rehberi adım adım",
+    text: "Hangi dosyadan başlanacağı, projenin nasıl çalıştırılacağı ve geçen kavramların sade açıklaması.",
+  },
+];
 
 export default function Home() {
-  const { repoUrl, isLoading, error, analysisData, setRepoUrl, analyzeRepository } = useAnalysisStore();
+  const router = useRouter();
+  const [url, setUrl] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [recent, setRecent] = useState<RecentAnalysis[] | null>(null);
+
+  useEffect(() => {
+    // localStorage yalnızca tarayıcıda okunabilir; ilk çizimden sonra yüklenir
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setRecent(readHistory());
+    wakeApi();
+  }, []);
+
+  async function submit(value = url) {
+    if (!value.trim() || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const job = await startAnalysis(value.trim());
+      router.push(`/analysis/${job.id}`);
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(false);
+    }
+  }
 
   return (
-    <main className="min-h-screen bg-zinc-950 text-zinc-50 flex flex-col items-center p-6 selection:bg-cyan-900">
-      {/* Neon Vurgulu Sabit Arkaplan */}
-      <div className="fixed top-0 z-[-2] h-screen w-screen bg-zinc-950 bg-[radial-gradient(ellipse_80%_80%_at_50%_-20%,rgba(6,182,212,0.15),rgba(255,255,255,0))]"></div>
+    <div className="relative min-h-screen overflow-hidden">
+      <ContourField className="pointer-events-none absolute -right-40 -top-24 h-[760px] w-[1100px] max-w-none opacity-80 md:right-[-8rem]" />
 
-      {/* DURUM 1: HENÜZ VERİ YOKSA (Arama Ekranı) */}
-      {!analysisData ? (
-        <div className="max-w-3xl w-full space-y-8 text-center mt-32 z-10">
-          <div className="space-y-4">
-            <div className="flex justify-center mb-4">
-              <div className="p-3 bg-zinc-900 border border-zinc-800 rounded-2xl shadow-[0_0_30px_rgba(6,182,212,0.2)]">
-                <ShieldCheck className="w-12 h-12 text-cyan-400" />
+      <header className="relative mx-auto flex max-w-6xl items-center justify-between px-6 py-6">
+        <Brand />
+        <a
+          href={`${process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000"}/docs`}
+          className="text-sm text-ink-muted transition-colors hover:text-ink"
+          target="_blank"
+          rel="noreferrer"
+        >
+          API belgeleri
+        </a>
+      </header>
+
+      <main className="relative mx-auto max-w-6xl px-6 pb-24">
+        <section className="pt-16 md:pt-28">
+          <h1 className="max-w-3xl text-5xl font-bold leading-[0.95] tracking-[-0.035em] md:text-7xl lg:text-[5.5rem]">
+            Yabancı bir depoyu
+            <br />
+            haritaya dök.
+          </h1>
+          <p className="mt-6 max-w-xl text-lg leading-relaxed text-ink-muted">
+            GitHub adresini yapıştırın. CodeAtlas kodu indirip okur; nasıl kurulduğunu, nereden okumaya başlamanız gerektiğini ve ne kadar
+            güvenli olduğunu gösterir.
+          </p>
+
+          <form
+            className="mt-10 max-w-2xl"
+            onSubmit={(e) => {
+              e.preventDefault();
+              submit();
+            }}
+          >
+            <label htmlFor="repo" className="mb-2 block text-sm font-medium text-ink-muted">
+              Depo adresi
+            </label>
+            <div className="flex flex-col gap-2 rounded-2xl border border-line-strong bg-deep/80 p-2 backdrop-blur transition-colors focus-within:border-shoal sm:flex-row">
+              <input
+                id="repo"
+                type="text"
+                inputMode="url"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="https://github.com/kullanici/depo"
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+                disabled={busy}
+                aria-invalid={!!error}
+                aria-describedby={error ? "repo-error" : "repo-hint"}
+                className="min-w-0 flex-1 bg-transparent px-3 py-3 font-mono text-[0.95rem] text-ink outline-none placeholder:text-ink-faint focus-visible:outline-none disabled:opacity-60"
+              />
+              <button
+                type="submit"
+                disabled={busy || !url.trim()}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-shoal px-6 py-3 font-semibold text-deep transition-colors hover:bg-[#9be3cc] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {busy ? <Loader2 size={18} className="animate-spin" /> : null}
+                {busy ? "Başlatılıyor" : "Haritayı çıkar"}
+              </button>
+            </div>
+            {error ? (
+              <p id="repo-error" role="alert" className="mt-3 text-sm text-sev-critical">
+                {error}
+              </p>
+            ) : (
+              <div id="repo-hint" className="mt-3 flex flex-wrap items-center gap-2 text-sm text-ink-faint">
+                <span>Denemek için:</span>
+                {EXAMPLES.map((ex) => (
+                  <button
+                    key={ex}
+                    type="button"
+                    onClick={() => {
+                      setUrl(ex);
+                      submit(ex);
+                    }}
+                    className="rounded-md border border-line px-2 py-0.5 font-mono text-xs text-ink-muted transition-colors hover:border-line-strong hover:text-ink"
+                  >
+                    {ex.replace("https://github.com/", "")}
+                  </button>
+                ))}
               </div>
-            </div>
-            <h1 className="text-5xl font-extrabold tracking-tight lg:text-7xl text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-blue-600">
-              CodeAtlas
-            </h1>
-            <p className="text-xl text-zinc-400 font-medium">Understand Any Repository.</p>
-          </div>
+            )}
+          </form>
+        </section>
 
-          <div className="flex flex-col sm:flex-row gap-3 items-center bg-zinc-900/50 p-2 rounded-xl border border-zinc-800 backdrop-blur-sm shadow-2xl transition-all focus-within:border-cyan-500/50 focus-within:ring-4 focus-within:ring-cyan-500/10">
-            <input 
-              type="text" 
-              placeholder="https://github.com/kullanici/repo" 
-              value={repoUrl}
-              onChange={(e) => setRepoUrl(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && analyzeRepository()}
-              disabled={isLoading}
-              className="flex-1 w-full bg-transparent border-none outline-none px-4 py-3 text-lg text-zinc-200 placeholder:text-zinc-600 disabled:opacity-50"
-            />
-            <button 
-              onClick={analyzeRepository}
-              disabled={isLoading}
-              className="w-full sm:w-auto bg-cyan-600 hover:bg-cyan-500 text-white px-8 py-3 rounded-lg font-semibold flex gap-2 items-center justify-center transition-colors shadow-[0_0_15px_rgba(6,182,212,0.4)] disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {isLoading ? (
-                <><Loader2 className="w-5 h-5 animate-spin" /> Analiz Ediliyor...</>
-              ) : (
-                <><Terminal size={20} /> Analizi Başlat</>
-              )}
-            </button>
-          </div>
-          
-          {error && (
-            <div className="text-red-400 bg-red-400/10 border border-red-400/20 p-4 rounded-lg mt-4">
-              {error}
+        <section className="mt-24 grid gap-8 border-t border-line pt-10 md:grid-cols-3" aria-label="Rapor içeriği">
+          {OFFERS.map((o) => (
+            <div key={o.title}>
+              <h2 className="text-lg font-semibold tracking-tight">{o.title}</h2>
+              <p className="mt-2 text-sm leading-relaxed text-ink-muted">{o.text}</p>
             </div>
-          )}
-        </div>
-      ) : (
-        /* DURUM 2: VERİ GELDİYSE (Dashboard Ekranı) */
-        <div className="max-w-6xl w-full space-y-6 mt-10 mb-20 z-10 animate-in fade-in duration-700">
-          
-          {/* Üst Bilgi Barı */}
-          <div className="flex items-center justify-between bg-zinc-900/50 p-6 rounded-2xl border border-zinc-800 backdrop-blur-sm shadow-lg">
-            <div>
-              <h2 className="text-2xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-blue-600">
-                Analiz Raporu
+          ))}
+        </section>
+
+        {recent && recent.length > 0 && (
+          <section className="mt-20" aria-labelledby="recent-title">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+              <h2 id="recent-title" className="text-lg font-semibold tracking-tight">
+                Analizlerin
               </h2>
-              <p className="text-zinc-400 mt-1">{repoUrl}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  clearHistory();
+                  setRecent([]);
+                }}
+                className="text-sm text-ink-muted underline-offset-4 hover:text-ink hover:underline"
+              >
+                Geçmişi temizle
+              </button>
             </div>
-            <button 
-              onClick={() => window.location.reload()}
-              className="bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-sm font-semibold px-5 py-2.5 rounded-lg transition-colors border border-zinc-700"
-            >
-              Yeni Analiz
-            </button>
-          </div>
-
-          {/* Metrik Kartları */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="bg-zinc-900/50 p-6 rounded-2xl border border-zinc-800 shadow-lg flex items-center gap-5">
-              <div className="p-4 bg-blue-500/10 rounded-xl text-blue-400"><FileCode2 size={28} /></div>
-              <div>
-                <p className="text-sm font-medium text-zinc-400">Bulunan Bağımlılık</p>
-                <p className="text-3xl font-bold text-zinc-100">
-                  {analysisData.dependencies?.length || 0}
-                </p>
-              </div>
-            </div>
-            <div className="bg-zinc-900/50 p-6 rounded-2xl border border-zinc-800 shadow-lg flex items-center gap-5">
-              <div className="p-4 bg-red-500/10 rounded-xl text-red-400"><AlertOctagon size={28} /></div>
-              <div>
-                <p className="text-sm font-medium text-zinc-400">Çatı (Framework)</p>
-                <p className="text-3xl font-bold text-zinc-100">
-                  {analysisData.frameworks?.length || 0}
-                </p>
-              </div>
-            </div>
-            
-            {/* Dinamik Risk Skoru Kartı */}
-            <div className="bg-zinc-900/50 p-6 rounded-2xl border border-zinc-800 shadow-lg flex items-center gap-5">
-              <div className={`p-4 rounded-xl ${
-                (analysisData.risk_score || 0) > 70 ? "bg-red-500/10 text-red-400 shadow-[0_0_15px_rgba(248,113,113,0.2)]" : 
-                (analysisData.risk_score || 0) > 30 ? "bg-amber-500/10 text-amber-400" : 
-                "bg-emerald-500/10 text-emerald-400 shadow-[0_0_15px_rgba(52,211,153,0.1)]"
-              }`}>
-                <Activity size={28} />
-              </div>
-              <div>
-                <p className="text-sm font-medium text-zinc-400">Yapay Zeka Risk Skoru</p>
-                <div className="flex items-baseline gap-2 mt-1">
-                  <p className="text-3xl font-bold text-zinc-100">
-                    {analysisData.risk_score || 0}
-                  </p>
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-sm uppercase tracking-wider border ${
-                    (analysisData.risk_score || 0) > 70 ? "bg-red-950/50 text-red-400 border-red-900/50" : 
-                    (analysisData.risk_score || 0) > 30 ? "bg-amber-950/50 text-amber-400 border-amber-900/50" : 
-                    "bg-emerald-950/50 text-emerald-400 border-emerald-900/50"
-                  }`}>
-                    {(analysisData.risk_score || 0) > 70 ? "KRİTİK" : 
-                     (analysisData.risk_score || 0) > 30 ? "UYARI" : "GÜVENLİ"}
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Teknolojiler ve Bağımlılıklar Panelleri */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 animate-in slide-in-from-bottom-4 duration-700">
-            <div className="bg-zinc-900/50 p-6 rounded-2xl border border-zinc-800 shadow-lg h-[300px] flex flex-col">
-              <h3 className="text-xl font-bold text-cyan-400 mb-4 flex items-center gap-2 shrink-0">
-                <Terminal size={20} /> Tespit Edilen Bağımlılıklar
-              </h3>
-              <div className="flex-1 overflow-y-auto pr-2 custom-scrollbar space-y-3">
-                {analysisData.dependencies?.map((dep: any, index: number) => (
-                  <div key={index} className="flex justify-between items-center p-3 bg-zinc-950 rounded-lg border border-zinc-800/50 hover:border-cyan-900/50 transition-colors">
-                    <span className="font-medium text-zinc-300">{dep.name}</span>
-                    <span className="text-xs px-2.5 py-1 bg-cyan-950/50 text-cyan-400 rounded-md border border-cyan-900/50 font-mono">
-                      v{dep.version || "Bilinmiyor"}
+            <p className="mt-1 text-sm text-ink-faint">Bu liste yalnızca bu tarayıcıda tutulur, başka kimse göremez.</p>
+            <ul className="mt-4 divide-y divide-line border-y border-line">
+              {recent.map((r) => (
+                <li key={r.id} className="group flex items-center gap-2 transition-colors hover:bg-surface/60">
+                  <Link href={`/analysis/${r.id}`} className="flex min-w-0 flex-1 items-center gap-4 px-1 py-3.5">
+                    <span
+                      className="w-12 text-right font-display text-2xl font-bold tabular-nums"
+                      style={{ color: riskColor(r.risk_score) }}
+                      aria-label={`Risk skoru ${r.risk_score}`}
+                    >
+                      {r.risk_score}
                     </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="bg-zinc-900/50 p-6 rounded-2xl border border-zinc-800 shadow-lg h-[300px] flex flex-col">
-              <h3 className="text-xl font-bold text-blue-400 mb-4 flex items-center gap-2 shrink-0">
-                <FileCode2 size={20} /> Çatı Mimarisi
-              </h3>
-              <div className="flex-1 overflow-y-auto pr-2 custom-scrollbar space-y-3">
-                {analysisData.frameworks?.map((fw: any, index: number) => (
-                  <div key={index} className="flex justify-between items-center p-3 bg-zinc-950 rounded-lg border border-zinc-800/50 hover:border-blue-900/50 transition-colors">
-                    <span className="font-medium text-zinc-300">{fw.name || fw}</span>
-                    <span className="text-xs px-2.5 py-1 bg-blue-950/50 text-blue-400 rounded-md border border-blue-900/50 font-mono">
-                      {fw.ecosystem || "Sistem"}
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium">
+                        <span className="text-ink-muted">{r.owner}/</span>
+                        {r.name}
+                      </span>
+                      <span className="block text-xs text-ink-faint">
+                        {r.finding_count} bulgu, {timeAgo(r.created_at)}
+                      </span>
                     </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* Zafiyetler ve Mimari (AST) Panelleri */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 animate-in slide-in-from-bottom-5 duration-700 delay-150">
-            
-            {/* Özel Zafiyet (Vulnerability) Kartı */}
-            <div className="bg-zinc-900/50 p-6 rounded-2xl border border-zinc-800 shadow-lg flex flex-col h-[450px]">
-              <h3 className="text-xl font-bold text-red-400 mb-4 flex items-center gap-2 shrink-0">
-                <AlertOctagon size={20} /> Güvenlik Zafiyetleri
-              </h3>
-              <div className="flex-1 overflow-y-auto pr-2 custom-scrollbar space-y-3">
-                {!analysisData.vulnerabilities || analysisData.vulnerabilities.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center h-full text-zinc-500 gap-2">
-                    <ShieldCheck size={32} className="text-zinc-600" />
-                    <p>Tespit edilen zafiyet bulunamadı.</p>
-                  </div>
-                ) : (
-                  <div className="w-full space-y-2">
-                    {analysisData.vulnerabilities.map((vuln: any, index: number) => (
-                      <div key={index} className="border border-red-900/30 bg-zinc-950 rounded-lg overflow-hidden">
-                        <div className="flex items-center justify-between w-full p-4 border-b border-red-900/20">
-                          <span className="font-semibold text-red-400 text-left">{vuln.type || "Bilinmeyen Zafiyet"}</span>
-                          <span className="text-[10px] uppercase tracking-wider px-2 py-1 bg-red-950/50 text-red-400 rounded-sm font-bold">
-                            {vuln.severity || "YÜKSEK"}
-                          </span>
-                        </div>
-                        <div className="p-4 text-zinc-400 space-y-3">
-                          <p className="text-sm leading-relaxed">{vuln.description}</p>
-                          <div className="bg-zinc-900 p-3 rounded border border-zinc-800 font-mono text-xs">
-                            <span className="text-zinc-500 block mb-1">// Tespit Edilen Konum:</span>
-                            <span className="text-cyan-400">{vuln.file_path || "Belirtilmemiş"}</span>
-                          </div>
-                          {vuln.recommendation && (
-                            <div className="bg-emerald-950/30 border border-emerald-900/30 p-3 rounded text-emerald-400/90 text-sm">
-                              <strong>Çözüm Önerisi:</strong> {vuln.recommendation}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* İkonlu Dosya Mimarisi (AST) Kartı */}
-            <div className="bg-zinc-900/50 p-6 rounded-2xl border border-zinc-800 shadow-lg flex flex-col h-[450px]">
-              <h3 className="text-xl font-bold text-emerald-400 mb-4 flex items-center gap-2 shrink-0">
-                <FileCode2 size={20} /> Proje Mimarisi (AST)
-              </h3>
-              <div className="flex-1 overflow-y-auto pr-2 custom-scrollbar space-y-1">
-                {!analysisData.repository_files || analysisData.repository_files.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center h-full text-zinc-500">
-                    <p>Dosya yapısı okunamadı.</p>
-                  </div>
-                ) : (
-                  <div className="bg-zinc-950 p-4 rounded-lg border border-zinc-800/50 font-mono text-sm">
-                    {analysisData.repository_files.map((file: any, index: number) => {
-                      const isFolder = file.path?.endsWith('/') || !file.path?.includes('.');
-                      return (
-                        <div key={index} className="flex items-center gap-2 p-1.5 hover:bg-zinc-900 rounded cursor-pointer transition-colors group">
-                          {isFolder ? (
-                            <Folder size={16} className="text-emerald-500/70 group-hover:text-emerald-400" />
-                          ) : (
-                            <FileText size={16} className="text-zinc-500 group-hover:text-zinc-300" />
-                          )}
-                          <span className={`${isFolder ? 'text-emerald-400/90' : 'text-zinc-400'} truncate`}>
-                            {file.path || file.name || file}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
-
-          </div>
-        </div>
-      )}
-    </main>
+                    <ArrowRight size={16} className="text-ink-faint transition-transform group-hover:translate-x-0.5 group-hover:text-ink" />
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => setRecent(forgetReport(r.id))}
+                    aria-label={`${r.owner}/${r.name} analizini listeden kaldır`}
+                    title="Listeden kaldır"
+                    className="mr-1 rounded-md p-2 text-ink-faint hover:bg-surface-2 hover:text-ink focus-visible:text-ink"
+                  >
+                    <X size={15} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </main>
+    </div>
   );
 }
