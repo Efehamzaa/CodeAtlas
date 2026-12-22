@@ -1,20 +1,31 @@
 "use client";
 
-import { useParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { ProgressView } from "@/components/progress/ProgressView";
 import { ReportView } from "@/components/report/ReportView";
 import { errorMessage, getAnalysis } from "@/lib/api";
 import { rememberReport } from "@/lib/history";
 import type { JobStatus } from "@/lib/types";
 
+// Site statik olarak yayınlandığı için rapor kimliği yol yerine sorgu parametresinde taşınır: /analysis/?id=...
 export default function AnalysisPage() {
-  const { id } = useParams<{ id: string }>();
+  return (
+    <Suspense fallback={<ProgressView job={null} error={null} />}>
+      <AnalysisLoader />
+    </Suspense>
+  );
+}
+
+function AnalysisLoader() {
+  const raw = useSearchParams().get("id") ?? "";
+  const id = /^[0-9a-f]{32}$/.test(raw) ? raw : "";
   const [job, setJob] = useState<JobStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
+    if (!id) return;
     let cancelled = false;
     let failures = 0;
 
@@ -46,6 +57,9 @@ export default function AnalysisPage() {
     };
   }, [id]);
 
+  if (!id) {
+    return <ProgressView job={null} error="Bu rapor bağlantısı geçersiz. Ana sayfadan yeni bir analiz başlatabilirsiniz." />;
+  }
   if (job?.status === "completed" && job.report) {
     return <ReportView report={job.report} />;
   }

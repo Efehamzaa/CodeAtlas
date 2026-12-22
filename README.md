@@ -30,6 +30,10 @@ npm run dev                    # http://localhost:3000
 
 Frontend farklı bir API adresi kullanacaksa `NEXT_PUBLIC_API_URL` ortam değişkenini ayarlayın.
 
+## Yayına alma (Render)
+
+Repodaki `render.yaml` iki servis tanımlar: Docker ile çalışan API (`codeatlas-api`) ve uyku moduna girmeyen statik arayüz (`codeatlas-web`). Render'da **New → Blueprint** ile repoyu seçin, ardından API servisinde `GEMINI_API_KEY`, `ALLOWED_ORIGINS` ve gerekirse `ALLOWED_ORIGIN_REGEX` değerlerini girin. Arayüz statik olarak dışa aktarıldığı için (`next build` → `frontend/out`) herhangi bir statik barındırmada da çalışır.
+
 ## Testler
 
 ```bash

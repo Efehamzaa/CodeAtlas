@@ -1,4 +1,4 @@
-# Render Blueprint: CodeAtlas API (backend). Frontend Vercel'de çalışır.
+# Render Blueprint: CodeAtlas API (backend) + statik arayüz (frontend).
 services:
   - type: web
     name: codeatlas-api
@@ -11,7 +11,7 @@ services:
       - key: ALLOWED_ORIGINS
         sync: false   # ör. https://codeatlas.vercel.app
       - key: ALLOWED_ORIGIN_REGEX
-        sync: false   # isteğe bağlı, Vercel önizlemeleri için ör. https://codeatlas-.*\.vercel\.app
+        sync: false   # ör. https://codeatlas-web(-[a-z0-9]+)?\.onrender\.com
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_MODEL
@@ -20,3 +20,29 @@ services:
         value: "20"
       - key: MAX_CONCURRENT_ANALYSES
         value: "1"
+
+  # Arayüz: Next.js statik çıktısı. Statik siteler ücretsizdir ve uyku moduna girmez.
+  - type: web
+    name: codeatlas-web
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: ./out
+    envVars:
+      - key: NEXT_PUBLIC_API_URL
+        value: https://codeatlas-api-lawi.onrender.com
+      - key: NODE_VERSION
+        value: "22"
+    headers:
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /*
+        name: Permissions-Policy
+        value: camera=(), microphone=(), geolocation=()
