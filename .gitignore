@@ -12,3 +12,8 @@ codeatlas.db
 
 .env
 backend/.env
+test_codeatlas.db
+.pytest_cache/
+*.db-journal
+.vercel
+

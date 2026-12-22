@@ -2,11 +2,8 @@ import os
 import sys
 sys.path.append(os.path.dirname(os.path.dirname(__file__)))
 
-from app.models.base import Base
-from app.models.core import User, Repository
-from app.models.analysis import Analysis, RepositoryFile
-from app.models.findings import Technology, ProjectStructure, SecurityFinding
-from app.models.knowledge import Knowledge, AIConversation
+from app.models import Base  # noqa: E402  (tüm modelleri kaydeder)
+from app.core.config import settings  # noqa: E402
 
 from logging.config import fileConfig
 
@@ -18,6 +15,7 @@ from alembic import context
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
 config = context.config
+config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
 
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.
